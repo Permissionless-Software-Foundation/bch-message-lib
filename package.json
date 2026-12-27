@@ -84,5 +84,8 @@
         "default": "./index.js"
       }
     }
+  },
+  "dependencies": {
+    "bch-encrypt-lib": "2.1.1"
   }
 }
