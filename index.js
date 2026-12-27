@@ -11,6 +11,9 @@ const MemoLib = require('./lib/memo')
 const MsgOrchestrator = require('./lib/msg-orchestrator')
 const SignalEncoding = require('./lib/signal-encoding')
 const RelayClient = require('./lib/relay-client')
+const RestRelayClient = require('./lib/rest-relay-client')
+const PsffppPinClient = require('./lib/psffpp-pin-client')
+const X402PaymentProvider = require('./lib/x402-payment-provider')
 
 // const MeritLib = require('./lib/merit')
 
@@ -36,5 +39,8 @@ class BchMessage {
 BchMessage.MsgOrchestrator = MsgOrchestrator
 BchMessage.SignalEncoding = SignalEncoding
 BchMessage.RelayClient = RelayClient
+BchMessage.RestRelayClient = RestRelayClient
+BchMessage.PsffppPinClient = PsffppPinClient
+BchMessage.X402PaymentProvider = X402PaymentProvider
 
 module.exports = BchMessage
