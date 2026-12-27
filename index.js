@@ -13,6 +13,7 @@ const SignalEncoding = require('./lib/signal-encoding')
 const RelayClient = require('./lib/relay-client')
 const RestRelayClient = require('./lib/rest-relay-client')
 const PsffppPinClient = require('./lib/psffpp-pin-client')
+const BchPinPaymentProvider = require('./lib/bch-pin-payment-provider')
 const X402PaymentProvider = require('./lib/x402-payment-provider')
 
 // const MeritLib = require('./lib/merit')
@@ -41,6 +42,7 @@ BchMessage.SignalEncoding = SignalEncoding
 BchMessage.RelayClient = RelayClient
 BchMessage.RestRelayClient = RestRelayClient
 BchMessage.PsffppPinClient = PsffppPinClient
+BchMessage.BchPinPaymentProvider = BchPinPaymentProvider
 BchMessage.X402PaymentProvider = X402PaymentProvider
 
 module.exports = BchMessage
