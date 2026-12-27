@@ -204,6 +204,42 @@ describe('#msg-orchestrator.js', () => {
       }
     })
 
+    it('should throw if an attachment has both buffer and cid, or neither', async () => {
+      try {
+        await uut.send({
+          recipientAddr: recipWallet.walletInfo.cashAddress,
+          text: 'hello',
+          attachments: [{ name: 'a.txt', buffer: Buffer.from('data'), cid: 'bafy123' }]
+        })
+        assert.fail('Unexpected result')
+      } catch (err) {
+        assert.include(err.message, 'must have either buffer or cid, not both')
+      }
+
+      try {
+        await uut.send({
+          recipientAddr: recipWallet.walletInfo.cashAddress,
+          text: 'hello',
+          attachments: [{ name: 'a.txt' }]
+        })
+        assert.fail('Unexpected result')
+      } catch (err) {
+        assert.include(err.message, 'must have either buffer or cid')
+        assert.notInclude(err.message, 'not both')
+      }
+
+      try {
+        await uut.send({
+          recipientAddr: recipWallet.walletInfo.cashAddress,
+          text: 'hello',
+          attachments: [{ name: 'a.txt', cid: '' }]
+        })
+        assert.fail('Unexpected result')
+      } catch (err) {
+        assert.include(err.message, 'attachments[0].cid must be a non-empty string')
+      }
+    })
+
     it('should throw if the recipient public key cannot be retrieved', async () => {
       sandbox.stub(senderWallet, 'getPubKey').resolves(false)
 
@@ -335,6 +371,75 @@ describe('#msg-orchestrator.js', () => {
       assert.equal(pinClient.pinCalls[0].name, 'secret.txt')
       assert.isFalse(pinClient.pinCalls[0].buffer.equals(plain))
       assert.notInclude(pinClient.pinCalls[0].buffer.toString('utf8'), 'secret attachment bytes')
+    })
+
+    it('should embed a pre-pinned attachment as-is without calling pinClient.pin()', async () => {
+      const preCid = 'bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi'
+      const preAttachment = { cid: preCid, name: 'already-pinned.txt', size: 42 }
+
+      const result = await uut.send({
+        recipientAddr: recipWallet.walletInfo.cashAddress,
+        text: 'retry send',
+        attachments: [preAttachment]
+      })
+
+      assert.deepEqual(result.pinCids, [preCid])
+      assert.equal(pinClient.pinCalls.length, 0)
+
+      // Decrypt the published payload as the recipient and verify the
+      // pre-pinned attachment metadata was embedded unchanged.
+      const recipUut = new MsgOrchestrator({ wallet: recipWallet, relayClient, pinClient })
+      const payloadHex = await recipUut._decryptHex(relayClient.publishCalls[0].msg)
+      const payload = JSON.parse(Buffer.from(payloadHex, 'hex').toString('utf8'))
+      assert.deepEqual(payload.attachments, [preAttachment])
+    })
+
+    it('should allow a pre-pinned attachment without an injected pinClient', async () => {
+      const preCid = 'bafybeiprepinnedwithoutpinclient'
+      const testUut = new MsgOrchestrator({ wallet: senderWallet, relayClient })
+
+      const result = await testUut.send({
+        recipientAddr: recipWallet.walletInfo.cashAddress,
+        text: 'pre-pinned only',
+        attachments: [{ cid: preCid, name: 'pre.txt' }]
+      })
+
+      assert.deepEqual(result.pinCids, [preCid])
+    })
+
+    it('should support mixed pre-pinned and buffered attachments in order', async () => {
+      const plain = Buffer.from('fresh buffered bytes')
+      const preCidA = 'bafybeiprepinnedA'
+      const preCidB = 'bafybeiprepinnedB'
+
+      const result = await uut.send({
+        recipientAddr: recipWallet.walletInfo.cashAddress,
+        text: 'mixed attachments',
+        attachments: [
+          { cid: preCidA, name: 'pre-a.txt', size: 11 },
+          { name: 'fresh.txt', buffer: plain },
+          { cid: preCidB, name: 'pre-b.txt', size: 22 }
+        ]
+      })
+
+      // Only the buffered attachment is pinned.
+      assert.equal(pinClient.pinCalls.length, 1)
+      assert.equal(pinClient.pinCalls[0].name, 'fresh.txt')
+
+      // pinCids preserves attachment order across both forms.
+      const freshCid = result.pinCids[1]
+      assert.deepEqual(result.pinCids, [preCidA, freshCid, preCidB])
+      assert.notEqual(freshCid, preCidA)
+      assert.notEqual(freshCid, preCidB)
+
+      const recipUut = new MsgOrchestrator({ wallet: recipWallet, relayClient, pinClient })
+      const payloadHex = await recipUut._decryptHex(relayClient.publishCalls[0].msg)
+      const payload = JSON.parse(Buffer.from(payloadHex, 'hex').toString('utf8'))
+      assert.deepEqual(payload.attachments, [
+        { cid: preCidA, name: 'pre-a.txt', size: 11 },
+        { cid: freshCid, name: 'fresh.txt', size: plain.length },
+        { cid: preCidB, name: 'pre-b.txt', size: 22 }
+      ])
     })
   })
 
