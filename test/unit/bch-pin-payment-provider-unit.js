@@ -390,6 +390,8 @@ describe('#bch-pin-payment-provider.js', () => {
 
       assert.equal(result.cid, CID)
       assert.isTrue(result.alreadyClaimed)
+      assert.equal(result.size, 4)
+      assert.equal(result.filename, 'data.bin')
       assert.equal(result.paymentTxid, PAYMENT_TXID)
       assert.equal(result.claimTxid, CLAIM_TXID)
       assert.isTrue(result.dataPinned)
@@ -398,6 +400,151 @@ describe('#bch-pin-payment-provider.js', () => {
       assert.equal(calls.send.length, 0)
       assert.equal(claimTxBuilder.callCount, 0)
       assert.equal(fetchImpl.calls.length, 2)
+    })
+
+    it('should skip on the live flat pin-status record shape and rebuild the full receipt', async () => {
+      const { wallet, calls } = makeWallet()
+      const liveRecord = {
+        _id: '6b319893ad7a7258efdf13e2',
+        proofOfBurnTxid: PAYMENT_TXID,
+        cid: CID,
+        filename: 'gate-att.txt',
+        claimTxid: CLAIM_TXID,
+        height: 983611,
+        blockHeight: 983611,
+        satsPaid: 4000,
+        payoutAddress: PAYOUT_ADDRESS,
+        paymentKind: 'bch-pool',
+        validClaim: true,
+        dataPinned: true,
+        endpoint: 'getPinStatus',
+        success: true,
+        status: 200
+      }
+      const fetchImpl = makeFetch((url, init, fetchCalls) => {
+        if (url === `${stageUrl}/ipfs/upload`) return makeResponse(200, { success: true, cid: CID })
+        if (url === `${pinUrl}/ipfs/pin-status/${CID}`) return makeResponse(200, liveRecord)
+        throw new Error(`unexpected request in test: ${url} (${fetchCalls.length})`)
+      })
+      const claimTxBuilder = sinon.stub().resolves(CLAIM_TXID)
+      const uut = new BchPinPaymentProvider({
+        wallet,
+        pinUrlBch: pinUrl,
+        stageUrl,
+        fetch: fetchImpl,
+        claimTxBuilder
+      })
+
+      const plain = Buffer.from('gate attachment')
+      const result = await uut.pin(plain, 'gate-att.txt')
+
+      assert.equal(result.cid, CID)
+      assert.equal(result.size, plain.length)
+      assert.equal(result.filename, 'gate-att.txt')
+      assert.equal(result.paymentTxid, PAYMENT_TXID)
+      assert.equal(result.claimTxid, CLAIM_TXID)
+      assert.equal(result.satsPaid, 4000)
+      assert.equal(result.payoutAddress, PAYOUT_ADDRESS)
+      assert.isTrue(result.alreadyClaimed)
+      assert.isTrue(result.dataPinned)
+
+      // No quote, payment send, claim TX broadcast, or pin-claim submit.
+      assert.equal(fetchImpl.calls.length, 2)
+      assert.equal(fetchImpl.calls[0].url, `${stageUrl}/ipfs/upload`)
+      assert.equal(fetchImpl.calls[1].url, `${pinUrl}/ipfs/pin-status/${CID}`)
+      assert.equal(calls.send.length, 0)
+      assert.equal(calls.broadcast.length, 0)
+      assert.equal(claimTxBuilder.callCount, 0)
+    })
+
+    it('should skip when the pin-status record is nested in a success wrapper or array', async () => {
+      const record = {
+        _id: 'nested',
+        proofOfBurnTxid: PAYMENT_TXID,
+        cid: CID,
+        filename: 'nested.bin',
+        claimTxid: CLAIM_TXID,
+        dataPinned: true
+      }
+      const shapes = [
+        { success: true, data: record },
+        { success: true, result: record },
+        [record],
+        { success: true, data: [record] }
+      ]
+
+      for (let i = 0; i < shapes.length; i++) {
+        const { wallet, calls } = makeWallet()
+        const fetchImpl = makeFetch((url) => {
+          if (url === `${stageUrl}/ipfs/upload`) return makeResponse(200, { success: true, cid: CID })
+          if (url === `${pinUrl}/ipfs/pin-status/${CID}`) return makeResponse(200, shapes[i])
+          throw new Error(`unexpected request in test: ${url}`)
+        })
+        const claimTxBuilder = sinon.stub().resolves(CLAIM_TXID)
+        const uut = new BchPinPaymentProvider({
+          wallet,
+          pinUrlBch: pinUrl,
+          stageUrl,
+          fetch: fetchImpl,
+          claimTxBuilder
+        })
+
+        const buf = Buffer.from('nested data')
+        const result = await uut.pin(buf, 'nested.bin')
+
+        assert.equal(result.cid, CID, `shape ${i}`)
+        assert.equal(result.size, buf.length, `shape ${i}`)
+        assert.equal(result.filename, 'nested.bin', `shape ${i}`)
+        assert.equal(result.paymentTxid, PAYMENT_TXID, `shape ${i}`)
+        assert.equal(result.claimTxid, CLAIM_TXID, `shape ${i}`)
+        assert.isTrue(result.alreadyClaimed, `shape ${i}`)
+        assert.equal(calls.send.length, 0, `shape ${i}`)
+        assert.equal(calls.broadcast.length, 0, `shape ${i}`)
+        assert.equal(claimTxBuilder.callCount, 0, `shape ${i}`)
+      }
+    })
+
+    it('should treat a 200 pin-status record with no claimTxid as not claimed and run the fresh flow', async () => {
+      const { wallet, calls } = makeWallet()
+      const fetchImpl = makeFetch((url, init, fetchCalls) => {
+        if (url === `${stageUrl}/ipfs/upload`) return makeResponse(200, { success: true, cid: CID })
+        if (url === `${pinUrl}/ipfs/pin-status/${CID}`) {
+          return makeResponse(200, {
+            success: true,
+            proofOfBurnTxid: PAYMENT_TXID,
+            cid: CID,
+            filename: 'data.bin',
+            dataPinned: true
+          })
+        }
+        if (url === `${pinUrl}/ipfs/payment-address`) {
+          return makeResponse(200, { address: PAYOUT_ADDRESS, satsPerMb: 5700, minPaymentSats: 4000 })
+        }
+        if (url === `${pinUrl}/ipfs/pin-claim`) return makeResponse(200, { success: true })
+        throw new Error(`unexpected request in test: ${url} (${fetchCalls.length})`)
+      })
+      const claimTxBuilder = sinon.stub().resolves(CLAIM_TXID)
+      const uut = new BchPinPaymentProvider({
+        wallet,
+        pinUrlBch: pinUrl,
+        stageUrl,
+        fetch: fetchImpl,
+        claimTxBuilder
+      })
+
+      const buf = Buffer.from('data')
+      const result = await uut.pin(buf, 'data.bin')
+
+      assert.equal(result.cid, CID)
+      assert.equal(result.size, buf.length)
+      assert.isUndefined(result.alreadyClaimed)
+      assert.equal(result.paymentTxid, PAYMENT_TXID)
+      assert.equal(result.claimTxid, CLAIM_TXID)
+
+      // Fresh flow: upload, pin-status, quote, submit + one payment + one claim.
+      assert.equal(fetchImpl.calls.length, 4)
+      assert.equal(calls.send.length, 1)
+      assert.equal(claimTxBuilder.callCount, 1)
     })
 
     it('should fail before uploading when the wallet can not pay', async () => {
