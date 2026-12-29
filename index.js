@@ -15,6 +15,7 @@ const RestRelayClient = require('./lib/rest-relay-client')
 const PsffppPinClient = require('./lib/psffpp-pin-client')
 const BchPinPaymentProvider = require('./lib/bch-pin-payment-provider')
 const X402PaymentProvider = require('./lib/x402-payment-provider')
+const PqCrypto = require('./lib/pq-crypto')
 
 // const MeritLib = require('./lib/merit')
 
@@ -44,5 +45,8 @@ BchMessage.RestRelayClient = RestRelayClient
 BchMessage.PsffppPinClient = PsffppPinClient
 BchMessage.BchPinPaymentProvider = BchPinPaymentProvider
 BchMessage.X402PaymentProvider = X402PaymentProvider
+BchMessage.PqCrypto = PqCrypto
+BchMessage.derivePqKeypair = PqCrypto.derivePqKeypair
+BchMessage.getPqEk = PqCrypto.getPqEk
 
 module.exports = BchMessage
