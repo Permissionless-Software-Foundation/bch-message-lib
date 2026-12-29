@@ -1,6 +1,6 @@
 {
   "name": "bch-message-lib",
-  "version": "2.0.0",
+  "version": "2.7.0",
   "description": "An npm library for processing messages on the Bitcoin Cash blockchain using bch-js.",
   "main": "./index.js",
   "module": "dist/bch-message-lib.min.js",
@@ -86,6 +86,11 @@
     }
   },
   "dependencies": {
-    "bch-encrypt-lib": "2.1.1"
+    "@noble/ciphers": "^1.3.0",
+    "@noble/hashes": "^1.8.2",
+    "@noble/post-quantum": "^0.4.1",
+    "@noble/secp256k1": "^1.7.2",
+    "bch-encrypt-lib": "2.1.1",
+    "wif": "^2.0.6"
   }
 }
